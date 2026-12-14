@@ -1,297 +1,83 @@
-Goal: Distinguish fake from real images
+# AI-generated image detection
 
-How to: Anything is allowed, except simply training a model to distinguish real from fake images (you can use machine learning if you want, but only in a thoughtful way or combined with smart feature engineering).
+A CPU-based image classifier that uses Fourier spectra, RGB residuals and local pixel differences to distinguish camera photographs from generated images.
 
-An idea to start: look at the Fourier transform of fake images (possibly use high-pass filtering before doing the transform). Average the transform of multiple fake images to see what you are looking for. Use morphological dilation to see peaks more easily.
+[Quick start](#quick-start) · [Results](#results) · [Method](#method) · [Reproduce the experiments](#reproduce-the-experiments) · [Contributors](#contributors)
 
-If you need more images (e.g. for training), you can use the following datasets (or any other if you prefer)
+On [RAISE](https://loki.disi.unitn.it/RAISE/download.html) photographs and [Synthbuster](https://zenodo.org/records/10066460) Midjourney images, RGB features alone reached **98.6% mean accuracy** across five train/test splits. The experiment covers one generator and one source of photographs.
 
-* Fake images: Synthbuster dataset (the provided images are from the midjourney subset): https://zenodo.org/records/10066460
-* Real images: Raise dataset (the provided images are part of it): https://loki.disi.unitn.it/RAISE/download.html
+## Quick start
 
+The repository includes a [trained model](models/detector.joblib) and sample images. With Python 3.11 or 3.12, run the following in PowerShell.
 
-# Deepfake Detection — Image Forensics & Machine Learning
-
-
-**Goal:** Distinguish real photographs from AI-generated images by investigating the digital traces left by their creation processes.
-
-**Constraint:** No direct end-to-end training of a Real/Fake image classifier. Our approach combines image processing, handcrafted forensic features, and lightweight machine learning.
-
-**Environment:** Python · NumPy · SciPy · scikit-image · scikit-learn · CPU
-
----
-
-## 1. Our Approach
-
-Rather than asking a neural network to learn what fake images look like, we investigate **how real and synthetic images are produced**.
-
-| Real photographs 📷              | AI-generated images 🤖          |
-| -------------------------------- | ------------------------------- |
-| Camera sensor noise              | Generative model artifacts      |
-| Demosaicing and image processing | Upsampling-related correlations |
-| Camera-specific fingerprints     | Unusual frequency patterns      |
-| Physical image acquisition       | Algorithmic image synthesis     |
-
-**Research question:**
-
-*Can spectral, noise-based, spatial, and color features provide complementary information for detecting AI-generated images?*
-
----
-
-## 2. Candidate Detection Methods
-
-We plan to investigate four complementary approaches.
-
-### A. Spectral Analysis — FFT
-
-**Hypothesis:** Some generative models leave periodic artifacts that can be detected in the frequency domain.
-
-**Methods:**
-
-- Compute the 2D Fourier Transform (FFT).
-- Apply high-pass filtering to highlight subtle artifacts.
-- Compare average Real/Fake frequency spectra.
-- Detect spectral peaks using morphological operations.
-- Extract frequency-band energy and peak statistics.
-
-**Output:** Spectral feature vector.
-
-**Key concepts:** FFT · High-pass filtering · Power spectrum · Morphological dilation
-
-### B. Noise Forensics
-
-**Hypothesis:** Real photographs and AI-generated images exhibit different high-frequency residual statistics.
-
-**Methods:**
-
-- Extract noise residuals through denoising.
-- Analyze residual variance and distribution.
-- Compute spatial autocorrelation.
-- Investigate noise regularity and local statistics.
-
-**Output:** Noise-based feature vector.
-
-**Key concepts:** Denoising · Image residuals · Noise statistics · Autocorrelation
-
-### C. Neighboring Pixel Relationships (NPR)
-
-**Hypothesis:** Upsampling operations in some generative networks introduce distinctive dependencies between neighboring pixels.
-
-**Methods:**
-
-- Compute relative pixel differences in 2×2 blocks.
-- Analyze horizontal, vertical, and diagonal relationships.
-- Compare local difference distributions.
-- Investigate periodic patterns and block alignment.
-
-**Output:** Spatial correlation feature vector.
-
-**Key concepts:** Pixel differences · Spatial correlations · Upsampling artifacts
-
-**Reference:** [Neighboring Pixel Relationships — CVPR 2024](https://openaccess.thecvf.com/content/CVPR2024/html/Tan_Rethinking_the_Up-Sampling_Operations_in_CNN-based_Generative_Network_for_Generalizable_CVPR_2024_paper.html)
-
-*Our implementation will be a handcrafted statistical adaptation, not a full reproduction of the paper's neural detector.*
-
-### D. RGB & Color Analysis
-
-**Hypothesis:** Physical image acquisition and generative models may produce different statistical relationships between color channels.
-
-**Methods:**
-
-- Measure correlations between R, G, and B channels.
-- Analyze high-frequency residuals separately for each channel.
-- Investigate cross-channel residual correlations.
-- Explore possible demosaicing-related signatures.
-
-**Output:** Color feature vector.
-
-**Key concepts:** RGB correlations · Color residuals · Demosaicing
-
-*Optional extension: camera fingerprints. Full PRNU estimation would require appropriate reference photographs and is not part of the core implementation.*
-
----
-
-## 3. Complete Processing Pipeline
-
-```mermaid
-flowchart TD
-    A["Real Images + AI-Generated Images"]
-    B["Dataset Audit<br/>Dimensions, formats, duplicates, biases"]
-    C["Train / Validation / Test Split"]
-    D["Common Preprocessing<br/>RGB + 512×512 crop (provisional)"]
-
-    A --> B --> C --> D
-
-    D --> E["Spectral Analysis<br/>FFT + Peak Detection"]
-    D --> F["Noise Forensics<br/>Residuals + Autocorrelation"]
-    D --> G["NPR<br/>Neighboring Pixel Relationships"]
-    D --> H["RGB Analysis<br/>Color Correlations"]
-
-    E --> I["Spectral Features"]
-    F --> J["Noise Features"]
-    G --> K["Spatial Features"]
-    H --> L["Color Features"]
-
-    I --> M["Feature Fusion"]
-    J --> M
-    K --> M
-    L --> M
-
-    M --> N["Machine Learning<br/>Logistic Regression / SVM<br/>Isolation Forest"]
-    N --> O["Real / Fake Prediction"]
-    O --> P["Evaluation<br/>Accuracy, ROC-AUC, Ablation"]
+```powershell
+git clone https://github.com/yassinekhaldoun/Deepfake-Detection-Image-Forensics-Machine-Learning.git image-forensics
+cd image-forensics
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install numpy scipy pandas pillow imageio matplotlib joblib scikit-learn==1.8.0
+python src/predict_image.py data/real/r0a10fe29t.png
 ```
 
-**Core principle:** Every image is transformed into a fixed-length numerical feature vector, independently of the detection method.
+Replace the sample path with any image at least 512 pixels wide and tall. The [CLI](src/predict_image.py) analyzes the central 512 × 512 pixels without resizing and prints a label (`REAL` or `AI-GENERATED`) and a score.
 
----
+## Results
 
-## 4. Dataset & Preprocessing
+The [evaluation notebook](notebooks/ml_evaluation.ipynb) compares feature groups using the same logistic regression and splits. Each photograph and its matching generated image stay together. After excluding 16 of 1,000 pairs with non-finite values, each split contains 689 training pairs and 295 test pairs.
 
-### Datasets
+| Features | Mean accuracy ± SD |
+| --- | ---: |
+| Grayscale baseline | 85.9% ± 0.7 pp |
+| Spectral | 93.9% ± 1.0 pp |
+| RGB | 98.6% ± 0.5 pp |
+| NPR | 92.6% ± 0.6 pp |
+| Baseline + spectral | 95.4% ± 0.6 pp |
+| Baseline + spectral + RGB | **99.8% ± 0.2 pp** |
+| Baseline + spectral + RGB + NPR | 99.6% ± 0.1 pp |
 
-| Dataset                                 | Purpose                             | Source                                                                      |
-| --------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------- |
-| Professor's dataset (50 Real + 50 Fake) | Initial exploration and prototyping | [ATHENS project](https://bammey.com/teaching/athens2026/projects/deepfake/) |
-| Synthbuster (1,000+ selected images)    | Synthetic training/evaluation data  | [Zenodo](https://zenodo.org/records/10066460)                               |
-| RAISE-1k                                | Real training/evaluation data       | [RAISE](https://loki.disi.unitn.it/RAISE/download.html)                     |
+Values are notebook results across seeds 0–4. Standard deviations are in percentage points.
 
-### Dataset Preparation
+**Which model ships with the CLI?** The saved classifier uses spectral, RGB and NPR features and was fitted on all 984 eligible pairs. The 99.8% result belongs to a separate experiment that included the baseline and omitted NPR.
 
-**Step 1 — Audit**
+## Method
 
-- Inspect image resolutions and formats.
-- Check RGB channels, bit depth and corrupted files.
-- Identify duplicates and potential dataset biases.
-- Compare acquisition and storage characteristics between Real/Fake.
+One useful signal comes from the repeating 2 × 2 grid in camera images. After Gaussian smoothing, we subtract the smoothed image from the original and group the residuals by row and column parity. The four groups have noticeably different variances in many RAISE photographs.
 
-**Step 2 — Data Splitting**
+<p align="center">
+  <img src="rgb_method/figures/box_lattice.png" width="340" alt="Green-channel lattice spread is higher in the real photographs than in the generated images.">
+</p>
 
-- Create reproducible, stratified Train/Validation/Test splits.
-- Keep the final test set unseen during development.
-- Avoid overlap between the professor's sample and the extended dataset.
+The plot shows green-channel **lattice spread**, computed as the range of the four variances divided by their mean.
 
-**Step 3 — Preprocessing**
+| Feature group | Measurements |
+| --- | --- |
+| [Baseline](src/ml_pipeline.py) | Grayscale mean, standard deviation, Shannon entropy and mean squared gradient magnitude. |
+| [Spectral](src/spectral.py) | Apply a Hann window to mean-centered grayscale values and normalize the 2D FFT power spectrum. Measure frequency-band energies, high-to-low energy ratio, log–log radial slope, fit residuals and Nyquist peaks. |
+| [RGB](rgb_method/rgb.py) | Compare channel correlations before and after Gaussian filtering and subtraction. Measure residual statistics, lattice spread and Nyquist peaks per channel. |
+| [Neighboring pixel relationships (NPR)](npr_method/npr.py) | In each non-overlapping 2 × 2 block, subtract the top-left pixel from its three neighbors. For each channel and direction, compute mean, variance, skewness, excess kurtosis and a normalized 16-bin histogram. |
 
-- Preserve original RGB information.
-- Tentatively extract one central 512×512 crop per image.
-- Avoid resizing, denoising or compression during common preprocessing.
-- Convert pixel arrays into a consistent numerical representation.
+The [pipeline](src/ml_pipeline.py) standardizes features using training-set statistics and fits L2-regularized logistic regression (`C=1`). Scores of 0.5 or higher receive the generated label.
 
-*The cropping strategy will be finalized after inspecting actual image dimensions. Crop size alone does not eliminate source-resolution biases.*
+### Limitations
 
----
+Image source and class are confounded. The classifier may recognize camera processing specific to RAISE. Performance on other cameras, generators, JPEG compression and resized images remains untested. The score comes from one crop and has no independent calibration.
 
-## 5. Feature Engineering & Machine Learning
+## Reproduce the experiments
 
-Each method independently computes numerical characteristics:
+The [feature tables](results/features) are included, so the original images are optional for evaluation.
 
-| Feature group | Examples                                                    |
-| ------------- | ----------------------------------------------------------- |
-| Spectral      | Frequency-band energy, spectral peak count, peak prominence |
-| Noise         | Residual variance, autocorrelation, statistical moments     |
-| NPR           | Local pixel differences, spatial correlations               |
-| RGB           | Interchannel correlations, color-residual statistics        |
-
-### Feature Fusion
-
-For image (i), we concatenate the feature vectors:
-
-[
-X_i = [X_i^{FFT}, X_i^{Noise}, X_i^{NPR}, X_i^{RGB}]
-]
-
-The resulting matrix has one row per image and one column per feature.
-
-### Models to Compare
-
-| Model                       | Purpose                                          |
-| --------------------------- | ------------------------------------------------ |
-| Simple statistical baseline | Verify the pipeline and provide a reference      |
-| Logistic Regression         | Interpretable supervised feature combination     |
-| SVM                         | Classification based on engineered features      |
-| Isolation Forest            | Anomaly detection trained on real-image features |
-
-**Evaluation:**
-
-- Accuracy and F1-score
-- Confusion matrix
-- ROC-AUC
-- Ablation study: each feature family separately vs. combined
-- Optional JPEG compression robustness test
-
-**Important:** All preprocessing statistics, feature selection and model hyperparameters must be fitted using training/development data only.
-
----
-
-## 6. Suggested Team Organization
-
-| Member       | Main responsibility        | Deliverables                                    |
-| ------------ | -------------------------- | ----------------------------------------------- |
-| **Member 1** | Spectral analysis          | `spectral.py`, spectral plots, FFT features     |
-| **Member 2** | Noise Forensics + RGB      | `noise_rgb.py`, noise/color statistics          |
-| **Member 3** | NPR + optional demosaicing | `npr.py`, spatial features                      |
-| **Member 4** | ML pipeline + evaluation   | `ml_pipeline.py`, baseline, metrics, comparison |
-
-### Common Starting Task
-
-Before parallel development, the whole team will:
-
-1. Audit the initial dataset.
-2. Agree on image preprocessing.
-3. Define Train/Validation/Test splits.
-4. Establish a shared feature extraction interface.
-
-Each feature extractor receives an RGB image and returns a dictionary of numerical features.
-
-All exported feature tables must use consistent image identifiers.
-
-### Parallel Development
-
-**Members 1–3:** Implement and test independent forensic feature extractors.
-
-**Member 4:** Build the ML infrastructure immediately using a simple statistical baseline (intensity mean, standard deviation, entropy, gradient energy). Integrate the other feature sets as they become available.
-
----
-
-## 7. Proposed Two-Day Schedule
-
-| Phase                   | Tasks                                                           | Expected result               |
-| ----------------------- | --------------------------------------------------------------- | ----------------------------- |
-| **Day 1 — Setup**       | Dataset audit, preprocessing, shared conventions                | Reproducible dataset pipeline |
-| **Day 1 — Development** | Parallel implementation of FFT, Noise/RGB, NPR, and ML baseline | Independent working modules   |
-| **Day 1 — Integration** | Export and merge initial feature vectors                        | First end-to-end detector     |
-| **Day 2 — Experiments** | Train models, compare feature families                          | Performance comparison        |
-| **Day 2 — Validation**  | Ablation, final test, optional robustness checks                | Scientific results            |
-| **Day 2 — Delivery**    | Figures, clean code, presentation                               | Reproducible final project    |
-
----
-
-
-
-## 8. Project Structure
-
-```text
-deepfake-project/
-├── data/
-│   ├── sample/
-│   └── extended/
-├── src/
-│   ├── preprocessing.py
-│   ├── spectral.py
-│   ├── noise_rgb.py
-│   ├── npr.py
-│   └── ml_pipeline.py
-├── notebooks/
-├── results/
-│   ├── figures/
-│   └── metrics/
-├── README.md
-├── requirements.txt
-└── .gitignore
+```powershell
+python -m pip install jupyterlab
+python -m jupyterlab notebooks/ml_evaluation.ipynb
 ```
 
-**Note:** Raw datasets and large image archives should remain outside Git version control.
+Run all cells to reproduce the comparisons. To process additional pairs, place identically named PNG files in `data/extended/raise/` and `data/extended/midjourney/`, then run `python -m src.ml_pipeline --workers 4`. This appends new rows and skips filenames already in `baseline.csv`. The CLI reuses the saved model until the model file is absent.
 
----
+## Contributors
 
+| Contributor | Contributions |
+|---|---|
+| [Yassine Khaldoun](https://github.com/yassinekhaldoun) | Preprocessing, spectral analysis, ML pipeline, evaluation and inference CLI |
+| Samy Bouchentouf | Neighboring pixel relationships (NPR) and statistical analysis |
+| Yassine Ben El Haj Yahya | RGB residual analysis, demosaicing features and visualization |
+| Tayeb Benbrahim | Noise analysis and channel variance experiments |
